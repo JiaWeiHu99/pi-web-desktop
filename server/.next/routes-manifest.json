@@ -82,6 +82,14 @@
       "namedRegex": "^/api/agent/(?<nxtPid>[^/]+?)/events(?:/)?$"
     },
     {
+      "page": "/api/agent/[id]/lease",
+      "regex": "^/api/agent/([^/]+?)/lease(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/agent/(?<nxtPid>[^/]+?)/lease(?:/)?$"
+    },
+    {
       "page": "/api/auth/api-key/[provider]",
       "regex": "^/api/auth/api\\-key/([^/]+?)(?:/)?$",
       "routeKeys": {
@@ -112,6 +120,14 @@
         "nxtPpath": "nxtPpath"
       },
       "namedRegex": "^/api/files/(?<nxtPpath>.+?)(?:/)?$"
+    },
+    {
+      "page": "/api/mcp/sign-in/[flowId]",
+      "regex": "^/api/mcp/sign\\-in/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPflowId": "nxtPflowId"
+      },
+      "namedRegex": "^/api/mcp/sign\\-in/(?<nxtPflowId>[^/]+?)(?:/)?$"
     },
     {
       "page": "/api/sessions/[id]",
@@ -147,6 +163,15 @@
       "namedRegex": "^/api/sessions/(?<nxtPid>[^/]+?)/entries/(?<nxtPentryId>[^/]+?)/thinking(?:/)?$"
     },
     {
+      "page": "/api/sessions/[id]/entries/[entryId]/tool-result-image",
+      "regex": "^/api/sessions/([^/]+?)/entries/([^/]+?)/tool\\-result\\-image(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid",
+        "nxtPentryId": "nxtPentryId"
+      },
+      "namedRegex": "^/api/sessions/(?<nxtPid>[^/]+?)/entries/(?<nxtPentryId>[^/]+?)/tool\\-result\\-image(?:/)?$"
+    },
+    {
       "page": "/api/sessions/[id]/export",
       "regex": "^/api/sessions/([^/]+?)/export(?:/)?$",
       "routeKeys": {
@@ -155,12 +180,44 @@
       "namedRegex": "^/api/sessions/(?<nxtPid>[^/]+?)/export(?:/)?$"
     },
     {
+      "page": "/api/sessions/[id]/fork",
+      "regex": "^/api/sessions/([^/]+?)/fork(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/sessions/(?<nxtPid>[^/]+?)/fork(?:/)?$"
+    },
+    {
       "page": "/api/sessions/[id]/state",
       "regex": "^/api/sessions/([^/]+?)/state(?:/)?$",
       "routeKeys": {
         "nxtPid": "nxtPid"
       },
       "namedRegex": "^/api/sessions/(?<nxtPid>[^/]+?)/state(?:/)?$"
+    },
+    {
+      "page": "/api/subagents/[id]",
+      "regex": "^/api/subagents/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/subagents/(?<nxtPid>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/api/terminal/[id]",
+      "regex": "^/api/terminal/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/terminal/(?<nxtPid>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/api/terminal/[id]/events",
+      "regex": "^/api/terminal/([^/]+?)/events(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/terminal/(?<nxtPid>[^/]+?)/events(?:/)?$"
     }
   ],
   "staticRoutes": [
@@ -183,6 +240,12 @@
       "namedRegex": "^/_not\\-found(?:/)?$"
     },
     {
+      "page": "/api/agent/debug",
+      "regex": "^/api/agent/debug(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/agent/debug(?:/)?$"
+    },
+    {
       "page": "/api/agent/new",
       "regex": "^/api/agent/new(?:/)?$",
       "routeKeys": {},
@@ -195,22 +258,10 @@
       "namedRegex": "^/api/agent/running(?:/)?$"
     },
     {
-      "page": "/api/agent/running/events",
-      "regex": "^/api/agent/running/events(?:/)?$",
-      "routeKeys": {},
-      "namedRegex": "^/api/agent/running/events(?:/)?$"
-    },
-    {
       "page": "/api/app-update",
       "regex": "^/api/app\\-update(?:/)?$",
       "routeKeys": {},
       "namedRegex": "^/api/app\\-update(?:/)?$"
-    },
-    {
-      "page": "/api/auth/all-providers",
-      "regex": "^/api/auth/all\\-providers(?:/)?$",
-      "routeKeys": {},
-      "namedRegex": "^/api/auth/all\\-providers(?:/)?$"
     },
     {
       "page": "/api/auth/providers",
@@ -261,10 +312,52 @@
       "namedRegex": "^/api/home(?:/)?$"
     },
     {
+      "page": "/api/http-proxy",
+      "regex": "^/api/http\\-proxy(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/http\\-proxy(?:/)?$"
+    },
+    {
+      "page": "/api/mcp",
+      "regex": "^/api/mcp(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/mcp(?:/)?$"
+    },
+    {
+      "page": "/api/mcp/sign-in",
+      "regex": "^/api/mcp/sign\\-in(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/mcp/sign\\-in(?:/)?$"
+    },
+    {
+      "page": "/api/mcp/test",
+      "regex": "^/api/mcp/test(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/mcp/test(?:/)?$"
+    },
+    {
       "page": "/api/models",
       "regex": "^/api/models(?:/)?$",
       "routeKeys": {},
       "namedRegex": "^/api/models(?:/)?$"
+    },
+    {
+      "page": "/api/models/default",
+      "regex": "^/api/models/default(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/models/default(?:/)?$"
+    },
+    {
+      "page": "/api/models/enabled",
+      "regex": "^/api/models/enabled(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/models/enabled(?:/)?$"
+    },
+    {
+      "page": "/api/models/refresh",
+      "regex": "^/api/models/refresh(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/models/refresh(?:/)?$"
     },
     {
       "page": "/api/models-config",
@@ -291,10 +384,28 @@
       "namedRegex": "^/api/models\\-config/test(?:/)?$"
     },
     {
+      "page": "/api/notices",
+      "regex": "^/api/notices(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/notices(?:/)?$"
+    },
+    {
+      "page": "/api/open-in-explorer",
+      "regex": "^/api/open\\-in\\-explorer(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/open\\-in\\-explorer(?:/)?$"
+    },
+    {
       "page": "/api/plugins",
       "regex": "^/api/plugins(?:/)?$",
       "routeKeys": {},
       "namedRegex": "^/api/plugins(?:/)?$"
+    },
+    {
+      "page": "/api/plugins/check",
+      "regex": "^/api/plugins/check(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/plugins/check(?:/)?$"
     },
     {
       "page": "/api/project-trust",
@@ -303,10 +414,58 @@
       "namedRegex": "^/api/project\\-trust(?:/)?$"
     },
     {
+      "page": "/api/provider-usage/query",
+      "regex": "^/api/provider\\-usage/query(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/provider\\-usage/query(?:/)?$"
+    },
+    {
+      "page": "/api/push/config",
+      "regex": "^/api/push/config(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/push/config(?:/)?$"
+    },
+    {
+      "page": "/api/push/subscribe",
+      "regex": "^/api/push/subscribe(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/push/subscribe(?:/)?$"
+    },
+    {
+      "page": "/api/queue-modes",
+      "regex": "^/api/queue\\-modes(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/queue\\-modes(?:/)?$"
+    },
+    {
       "page": "/api/sessions",
       "regex": "^/api/sessions(?:/)?$",
       "routeKeys": {},
       "namedRegex": "^/api/sessions(?:/)?$"
+    },
+    {
+      "page": "/api/sessions/delete",
+      "regex": "^/api/sessions/delete(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/sessions/delete(?:/)?$"
+    },
+    {
+      "page": "/api/sessions/search",
+      "regex": "^/api/sessions/search(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/sessions/search(?:/)?$"
+    },
+    {
+      "page": "/api/sessions/stats",
+      "regex": "^/api/sessions/stats(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/sessions/stats(?:/)?$"
+    },
+    {
+      "page": "/api/sessions/ui-state",
+      "regex": "^/api/sessions/ui\\-state(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/sessions/ui\\-state(?:/)?$"
     },
     {
       "page": "/api/skills",
@@ -319,6 +478,12 @@
       "regex": "^/api/skills/check(?:/)?$",
       "routeKeys": {},
       "namedRegex": "^/api/skills/check(?:/)?$"
+    },
+    {
+      "page": "/api/skills/content",
+      "regex": "^/api/skills/content(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/skills/content(?:/)?$"
     },
     {
       "page": "/api/skills/install",
@@ -339,6 +504,36 @@
       "namedRegex": "^/api/skills/update(?:/)?$"
     },
     {
+      "page": "/api/subagents/profiles",
+      "regex": "^/api/subagents/profiles(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/subagents/profiles(?:/)?$"
+    },
+    {
+      "page": "/api/subagents/settings",
+      "regex": "^/api/subagents/settings(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/subagents/settings(?:/)?$"
+    },
+    {
+      "page": "/api/terminal",
+      "regex": "^/api/terminal(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/terminal(?:/)?$"
+    },
+    {
+      "page": "/api/tools/settings",
+      "regex": "^/api/tools/settings(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/tools/settings(?:/)?$"
+    },
+    {
+      "page": "/api/web-auth",
+      "regex": "^/api/web\\-auth(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/web\\-auth(?:/)?$"
+    },
+    {
       "page": "/api/worktrees",
       "regex": "^/api/worktrees(?:/)?$",
       "routeKeys": {},
@@ -349,6 +544,12 @@
       "regex": "^/favicon\\.ico(?:/)?$",
       "routeKeys": {},
       "namedRegex": "^/favicon\\.ico(?:/)?$"
+    },
+    {
+      "page": "/login",
+      "regex": "^/login(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/login(?:/)?$"
     },
     {
       "page": "/manifest.webmanifest",

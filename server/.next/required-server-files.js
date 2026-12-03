@@ -2,10 +2,9 @@ self.__SERVER_FILES_MANIFEST={
   "version": 1,
   "config": {
     "env": {
-      "NEXT_PUBLIC_APP_VERSION": "0.8.9",
-      "NEXT_PUBLIC_PI_VERSION": "0.84.2"
+      "NEXT_PUBLIC_APP_VERSION": "0.20.0",
+      "NEXT_PUBLIC_PI_VERSION": "1.7.0"
     },
-    "webpack": null,
     "typescript": {
       "ignoreBuildErrors": false
     },
@@ -71,7 +70,7 @@ self.__SERVER_FILES_MANIFEST={
       "qualities": [
         75
       ],
-      "unoptimized": false,
+      "unoptimized": true,
       "customCacheHandler": false
     },
     "devIndicators": {
@@ -108,9 +107,26 @@ self.__SERVER_FILES_MANIFEST={
         "transform": "lodash/{{member}}"
       }
     },
-    "outputFileTracingRoot": "/Users/alex/Documents/Workspace/pi-web",
+    "outputFileTracingRoot": "/home/runner/work/pi-web/pi-web",
     "allowedDevOrigins": [
       "127.0.0.1",
+      "10.*.*.*",
+      "172.16.*.*",
+      "172.17.*.*",
+      "172.18.*.*",
+      "172.19.*.*",
+      "172.20.*.*",
+      "172.21.*.*",
+      "172.22.*.*",
+      "172.23.*.*",
+      "172.24.*.*",
+      "172.25.*.*",
+      "172.26.*.*",
+      "172.27.*.*",
+      "172.28.*.*",
+      "172.29.*.*",
+      "172.30.*.*",
+      "172.31.*.*",
       "192.168.*.*"
     ],
     "enablePrerenderSourceMaps": true,
@@ -153,23 +169,29 @@ self.__SERVER_FILES_MANIFEST={
       }
     },
     "cacheHandlers": {},
+    "deprecated": {},
     "experimental": {
-      "appNewScrollHandler": true,
+      "agentUpgrade": "security",
+      "agentFeedback": false,
       "coldCacheBadge": false,
+      "collapseAdapterRoutes": true,
       "devValidationWorker": true,
       "useSkewCookie": false,
       "cssChunking": true,
       "multiZoneDraftMode": false,
       "appNavFailHandling": false,
+      "parallelRouteMetadata": false,
       "prerenderEarlyExit": true,
       "serverMinification": true,
       "linkNoTouchStart": false,
       "caseSensitiveRoutes": false,
       "cachedNavigations": false,
       "dynamicOnHover": false,
+      "reactBrowserBailout": true,
       "useOffline": false,
       "varyParams": true,
       "optimisticRouting": true,
+      "concurrentRouterQueue": false,
       "instrumentationClientRouterTransitionEvents": false,
       "prefetchInlining": {
         "maxSize": 2048,
@@ -182,13 +204,14 @@ self.__SERVER_FILES_MANIFEST={
       "proxyPrefetch": "flexible",
       "optimisticClientCache": true,
       "manualClientBasePath": false,
-      "cpus": 11,
+      "cpus": 3,
       "memoryBasedWorkersCount": false,
       "imgOptConcurrency": null,
       "imgOptOperationCache": null,
       "imgOptTimeoutInSeconds": 7,
       "imgOptMaxInputPixels": 268402689,
       "imgOptSequentialRead": null,
+      "imgOptMozjpeg": true,
       "isrFlushToDisk": true,
       "workerThreads": false,
       "optimizeCss": false,
@@ -229,16 +252,23 @@ self.__SERVER_FILES_MANIFEST={
       "gestureTransition": false,
       "inlineCss": false,
       "useCache": false,
+      "useCacheStaticRootParamTracking": false,
       "globalNotFound": false,
+      "explicitParallelRouteChildren": true,
+      "strictRouteMatching": true,
       "browserDebugInfoInTerminal": "warn",
       "lockDistDir": true,
-      "proxyClientMaxBodySize": 10485760,
+      "disableResumeDataCacheCompression": false,
+      "proxyClientMaxBodySize": 134217728,
       "hideLogsAfterAbort": false,
       "mcpServer": true,
+      "exposeRuntimeErrorsToHMR": false,
       "turbopackFileSystemCacheForDev": true,
       "turbopackFileSystemCacheForBuild": true,
+      "turbopackStaleOutputMaxAge": 604800000,
       "turbopackInferModuleSideEffects": true,
       "turbopackPluginRuntimeStrategy": "childProcesses",
+      "turbopackSharedRuntime": true,
       "turbopackMemoryEvictionMode": "auto",
       "optimizePackageImports": [
         "lucide-react",
@@ -327,21 +357,34 @@ self.__SERVER_FILES_MANIFEST={
     "htmlLimitedBots": "[\\w-]+-Google|Google-[\\w-]+|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight",
     "bundlePagesRouterDependencies": false,
     "configFileName": "next.config.ts",
+    "turbopack": {
+      "rules": {
+        "**/mdast-util-gfm-autolink-literal/lib/index.js": {
+          "loaders": [
+            "/home/runner/work/pi-web/pi-web/lib/gfm-autolink-email-loader.cjs"
+          ]
+        }
+      },
+      "root": "/home/runner/work/pi-web/pi-web"
+    },
+    "transpilePackages": [
+      "mermaid",
+      "@mermaid-js/parser"
+    ],
     "serverExternalPackages": [
+      "node-pty",
       "undici",
+      "web-push",
       "@earendil-works/pi-coding-agent",
       "@earendil-works/pi-agent-core",
       "@earendil-works/pi-ai",
       "@earendil-works/pi-tui"
     ],
-    "repoRoot": "/Users/alex/Documents/Workspace/pi-web",
-    "turbopack": {
-      "root": "/Users/alex/Documents/Workspace/pi-web"
-    },
+    "repoRoot": "/home/runner/work/pi-web/pi-web",
     "distDirRoot": ".next",
     "supportsImmutableAssets": false
   },
-  "appDir": "/Users/alex/Documents/Workspace/pi-web",
+  "appDir": "/home/runner/work/pi-web/pi-web",
   "relativeAppDir": "",
   "files": [
     ".next/package.json",
@@ -349,6 +392,7 @@ self.__SERVER_FILES_MANIFEST={
     ".next/server/pages-manifest.json",
     ".next/build-manifest.json",
     ".next/prerender-manifest.json",
+    ".next/server/preview-props.json",
     ".next/server/functions-config-manifest.json",
     ".next/server/middleware-manifest.json",
     ".next/server/middleware-build-manifest.js",
