@@ -1,6 +1,6 @@
 {
   "name": "pi-web-desktop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Pi Web 桌面版 — pi coding agent 的本地桌面客户端",
   "author": "pi-web-desktop",
   "license": "MIT",
@@ -85,6 +85,7 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
+      "include": "build/installer.nsh",
       "artifactName": "PiWeb-${version}-setup.exe"
     }
   }

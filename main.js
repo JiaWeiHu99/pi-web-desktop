@@ -11,6 +11,7 @@ const path = require("path");
 const fs = require("fs");
 
 const { Updater, isValidInstall, readInstalledVersion } = require("./lib/updater");
+const shellIntegration = require("./lib/shell-integration");
 
 const DEFAULT_PORT = Number(process.env.PI_WEB_PORT) || 30141;
 const APP_URL_HOST = "127.0.0.1";
@@ -73,6 +74,92 @@ function serverBin(serverDir) {
   );
   if (fs.existsSync(nested)) return nested;
   return path.join(serverDir, "bin", "pi-web.js");
+}
+
+// --------------------------------------------------------------------------
+// 目标目录 (右键菜单 "用 Pi Web 打开" / 命令行 --open-dir)
+// --------------------------------------------------------------------------
+// 打包后 argv[0] 是 exe, 开发模式 argv[1] 是 app 目录
+function argvOffset() {
+  return app.isPackaged ? 1 : 2;
+}
+
+// 把外部传进来的路径洗成"存在的绝对目录"; 不合法返回 null
+function cleanDirArg(raw) {
+  if (typeof raw !== "string") return null;
+  let p = raw.trim();
+  if (!p) return null;
+  // Explorer 展开 %1 后若路径以反斜杠结尾(如 D:\\), Windows 命令行解析会把
+  // \" 当成转义, 参数尾部可能多出一个引号 —— 这里一并清掉
+  p = p.replace(/^"+|"+$/g, "").trim();
+  if (/^[A-Za-z]:$/.test(p)) p = `${p}\\`; // 裸盘符补斜杠, 避免 resolve 到当前目录
+  try {
+    p = path.resolve(p); // 统一成绝对路径 + 去尾部斜杠(盘符根保留)
+  } catch {
+    return null;
+  }
+  try {
+    if (!fs.statSync(p).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  return p;
+}
+
+// 解析目标目录: 支持 --open-dir <dir> / --open-dir=<dir> / 裸目录路径
+// allowBare=false 只认显式开关 (second-instance 传进来的 argv 会被 Chromium 重排,
+// 裸参数可能变成 app 目录, 不能当目标目录用)
+function parseOpenDir(argv, { allowBare = true } = {}) {
+  const args = (Array.isArray(argv) ? argv : []).slice(argvOffset());
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (typeof arg !== "string") continue;
+    if (arg === "--open-dir" || arg === "-d") return cleanDirArg(args[i + 1]);
+    if (arg.startsWith("--open-dir=")) {
+      return cleanDirArg(arg.slice("--open-dir=".length));
+    }
+  }
+  if (!allowBare) return null;
+  for (const arg of args) {
+    if (typeof arg !== "string" || !arg || arg.startsWith("-")) continue;
+    const dir = cleanDirArg(arg);
+    if (dir) return dir;
+  }
+  return null;
+}
+
+// --------------------------------------------------------------------------
+// 用户设置 (userData/settings.json)
+// --------------------------------------------------------------------------
+function settingsFile() {
+  return path.join(app.getPath("userData"), "settings.json");
+}
+
+function readSettings() {
+  try {
+    return JSON.parse(fs.readFileSync(settingsFile(), "utf8")) || {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSettings(patch) {
+  const next = { ...readSettings(), ...patch };
+  try {
+    fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+    fs.writeFileSync(settingsFile(), JSON.stringify(next, null, 2), "utf8");
+  } catch {
+    /* 写不进去就只在本次会话生效 */
+  }
+  return next;
+}
+
+// 文件夹右键菜单默认: 打包版首次启动即注册(可随时在托盘里关掉)
+function folderMenuEnabled() {
+  if (!shellIntegration.isSupported()) return false;
+  const saved = readSettings().folderContextMenu;
+  if (typeof saved === "boolean") return saved;
+  return app.isPackaged;
 }
 
 // ---------------------------------------------------------------------------
@@ -163,7 +250,8 @@ function waitForServer(port, timeoutMs = 40000) {
 // ---------------------------------------------------------------------------
 // 状态
 // ---------------------------------------------------------------------------
-let mainWindow = null;
+const windows = new Set();
+let mainWindow = null; // 最近活跃窗口 (托盘 / 错误弹框用)
 let tray = null;
 let serverProcess = null;
 let serverLogStream = null;
@@ -171,6 +259,8 @@ let serverPort = DEFAULT_PORT;
 let quitting = false;
 let intentionalStop = false;
 let updater = null;
+let appReady = false;
+let pendingOpenDirs = []; // 启动(服务未就绪)期间收到的目标目录, 就绪后依次开窗
 
 // ---------------------------------------------------------------------------
 // 服务生命周期
@@ -296,21 +386,40 @@ async function restartService() {
     console.error(`[pi-web-desktop] 新版本启动失败: ${err.message}`);
     await startServer(serverPort, seedServerDir());
   }
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.reload();
+  if (windows.size) {
+    for (const win of windows) {
+      if (!win.isDestroyed()) win.webContents.reload();
+    }
   }
 }
 
 // ---------------------------------------------------------------------------
 // 窗口
 // ---------------------------------------------------------------------------
-function createWindow() {
-  mainWindow = new BrowserWindow({
+function appBaseUrl() {
+  return `http://${APP_URL_HOST}:${serverPort}`;
+}
+
+// 带目标目录时用 pi-web 原生支持的 ?cwd= 直接打开该工程
+function appUrlFor(dir) {
+  return dir ? `${appBaseUrl()}/?cwd=${encodeURIComponent(dir)}` : appBaseUrl();
+}
+
+function focusWindow(win) {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+// 打开窗口: 不传 dir 则回到默认首页
+function createWindow(dir) {
+  const win = new BrowserWindow({
     width: 1280,
     height: 820,
     minWidth: 940,
     minHeight: 600,
-    title: "Pi Web",
+    title: dir ? `Pi Web — ${path.basename(dir) || dir}` : "Pi Web",
     icon: themeIconPath(),
     autoHideMenuBar: true,
     backgroundColor: "#0b1220",
@@ -322,36 +431,73 @@ function createWindow() {
     },
   });
 
-  mainWindow.loadURL(`http://${APP_URL_HOST}:${serverPort}`);
+  windows.add(win);
+  mainWindow = win;
+  win.loadURL(appUrlFor(dir));
 
   // 外部链接用系统浏览器打开
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
-  mainWindow.webContents.on("will-navigate", (e, url) => {
-    if (!url.startsWith(`http://${APP_URL_HOST}:${serverPort}`)) {
+  win.webContents.on("will-navigate", (e, url) => {
+    if (!url.startsWith(appBaseUrl())) {
       e.preventDefault();
       if (/^https?:/i.test(url)) shell.openExternal(url);
     }
   });
 
   // 关闭窗口 → 隐藏到托盘, 服务继续跑(会话不中断)
-  mainWindow.on("close", (e) => {
+  win.on("close", (e) => {
     if (!quitting) {
       e.preventDefault();
-      mainWindow.hide();
+      win.hide();
     }
   });
 
-  mainWindow.on("closed", () => {
-    mainWindow = null;
+  win.on("focus", () => {
+    mainWindow = win;
   });
 
-  mainWindow.on("page-title-updated", (e, title) => {
-    e.preventDefault();
-    mainWindow.setTitle(`Pi Web — ${title}`);
+  win.on("closed", () => {
+    windows.delete(win);
+    if (mainWindow === win) mainWindow = [...windows].pop() || null;
   });
+
+  // 页面标题跟随内容(「Pi Web — xxx」)
+  win.on("page-title-updated", (e, title) => {
+    e.preventDefault();
+    if (title) win.setTitle(title === "Pi Web" ? title : `Pi Web — ${title}`);
+  });
+
+  return win;
+}
+
+// 右键菜单 / 命令行要求打开某个目录时: 已运行就新开一个窗口
+function openDirectory(dir) {
+  if (!dir) return null;
+  if (!appReady) {
+    pendingOpenDirs.push(dir);
+    return null;
+  }
+  return createWindow(dir);
+}
+
+// 托盘菜单里的「打开文件夹…」
+async function pickDirectory() {
+  const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+  const options = {
+    title: "用 Pi Web 打开文件夹",
+    properties: ["openDirectory"],
+    defaultPath: app.getPath("home"),
+    buttonLabel: "打开",
+  };
+  const result = parent
+    ? await dialog.showOpenDialog(parent, options)
+    : await dialog.showOpenDialog(options);
+  if (result.canceled || !result.filePaths.length) return;
+  const dir = cleanDirArg(result.filePaths[0]);
+  if (dir) createWindow(dir);
 }
 
 // ---------------------------------------------------------------------------
@@ -390,23 +536,43 @@ function updateMenuLabel() {
 }
 
 function buildTrayMenu() {
-  return Menu.buildFromTemplate([
+  const template = [
     {
       label: "打开 Pi Web",
       click: () => {
         if (!mainWindow || mainWindow.isDestroyed()) {
           createWindow();
         } else {
-          mainWindow.show();
-          mainWindow.focus();
+          focusWindow(mainWindow);
         }
       },
     },
     {
+      // 直接选一个目录, 以该目录新开一个 Pi Web 窗口
+      label: "打开文件夹…",
+      click: () => {
+        pickDirectory().catch(() => {});
+      },
+    },
+    {
       label: "在浏览器中打开",
-      click: () => shell.openExternal(`http://${APP_URL_HOST}:${serverPort}`),
+      click: () => shell.openExternal(appBaseUrl()),
     },
     { type: "separator" },
+  ];
+
+  // Windows 专属: 资源管理器右键菜单开关
+  if (shellIntegration.isSupported()) {
+    template.push({
+      label: "文件夹右键菜单(用 Pi Web 打开)",
+      type: "checkbox",
+      checked: folderMenuEnabled(),
+      click: (item) => setFolderMenu(item.checked),
+    });
+    template.push({ type: "separator" });
+  }
+
+  template.push(
     { label: serviceVersionLabel(), enabled: false },
     {
       label: updateMenuLabel(),
@@ -431,8 +597,31 @@ function buildTrayMenu() {
         quitting = true;
         app.quit();
       },
-    },
-  ]);
+    }
+  );
+
+  return Menu.buildFromTemplate(template);
+}
+
+// 开关文件夹右键菜单: 写/删 HKCU 注册表项, 并记到设置里
+function setFolderMenu(enabled, { silent = false } = {}) {
+  if (!shellIntegration.isSupported()) return true;
+  const result = enabled ? shellIntegration.install() : shellIntegration.uninstall();
+  if (!result.ok) {
+    if (!silent) {
+      dialog.showMessageBox({
+        type: "warning",
+        title: "右键菜单设置失败",
+        message: enabled ? "无法添加文件夹右键菜单" : "无法移除文件夹右键菜单",
+        detail: result.error || "请稍后重试，或以当前用户身份手工清理注册表。",
+      });
+    }
+    refreshTrayMenu();
+    return false;
+  }
+  writeSettings({ folderContextMenu: enabled });
+  refreshTrayMenu();
+  return true;
 }
 
 function refreshTrayMenu() {
@@ -448,8 +637,9 @@ function createTray() {
   tray.setContextMenu(buildTrayMenu());
   tray.on("click", () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.show();
-      mainWindow.focus();
+      focusWindow(mainWindow);
+    } else {
+      createWindow();
     }
   });
 }
@@ -523,14 +713,31 @@ async function runUpdateCheck({ manual = false } = {}) {
 // ---------------------------------------------------------------------------
 // 应用生命周期
 // ---------------------------------------------------------------------------
-const gotLock = app.requestSingleInstanceLock();
+// 先算出本次启动要打开的目录, 再抢单实例锁: 抢不到时把它当 additionalData 传给已有实例
+// (second-instance 事件拿到的 argv 会被 Chromium 重排, 靠它解析不可靠)
+const launchDir = parseOpenDir(process.argv);
+const gotLock = app.requestSingleInstanceLock(
+  launchDir ? { piOpenDir: launchDir } : {}
+);
 if (!gotLock) {
+  // 已有实例在跑: 本进程只负责把目标目录传过去(见 second-instance) 然后退出
   app.quit();
 } else {
-  app.on("second-instance", () => {
+  if (launchDir) pendingOpenDirs.push(launchDir);
+
+  app.on("second-instance", (event, argv, workingDirectory, additionalData) => {
+    // 已运行时又被右键调用: 以该目录新开一个窗口, 已打开的会话不动
+    const dir =
+      (additionalData && additionalData.piOpenDir) ||
+      parseOpenDir(argv, { allowBare: false });
+    if (dir) {
+      openDirectory(dir);
+      return;
+    }
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.show();
-      mainWindow.focus();
+      focusWindow(mainWindow);
+    } else if (appReady) {
+      createWindow();
     }
   });
 
@@ -538,6 +745,9 @@ if (!gotLock) {
     app.setAppUserModelId("dev.piweb.desktop");
 
     createUpdater();
+
+    // 文件夹右键菜单: 开关开着就每次启动重新写一遍, exe 换位置后能自愈
+    if (folderMenuEnabled()) setFolderMenu(true, { silent: true });
 
     // 1. 端口策略: 优先默认 30141; 已被其他 pi-web 实例占用则复用; 否则换空闲端口
     try {
@@ -556,7 +766,10 @@ if (!gotLock) {
       return;
     }
 
-    createWindow();
+    appReady = true;
+    // 首个窗口用第一个待打开目录(没有就回首页), 其余依次开新窗
+    createWindow(pendingOpenDirs.shift() || null);
+    for (const dir of pendingOpenDirs.splice(0)) createWindow(dir);
     createTray();
 
     // 启动就绪后打印日志便于排查
@@ -584,7 +797,9 @@ if (!gotLock) {
 
   app.on("activate", () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.show();
+      focusWindow(mainWindow);
+    } else if (appReady) {
+      createWindow();
     }
   });
 }
