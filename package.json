@@ -1,16 +1,18 @@
 {
   "name": "pi-web-desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pi Web 桌面版 — pi coding agent 的本地桌面客户端",
   "author": "pi-web-desktop",
   "license": "MIT",
   "main": "main.js",
   "scripts": {
     "postinstall": "cd server && npm install --omit=dev --no-audit --no-fund",
+    "vendor": "node scripts/fetch-vendor.js",
+    "icons": "node scripts/gen-icons.js",
     "start": "electron .",
-    "dist": "electron-builder --win",
-    "dist:nsis": "electron-builder --win nsis",
-    "dist:zip": "electron-builder --win zip"
+    "dist": "node scripts/fetch-vendor.js && electron-builder --win",
+    "dist:nsis": "node scripts/fetch-vendor.js && electron-builder --win nsis",
+    "dist:zip": "node scripts/fetch-vendor.js && electron-builder --win zip"
   },
   "devDependencies": {
     "electron": "39.8.10",
@@ -25,9 +27,33 @@
     },
     "files": [
       "main.js",
+      "lib/**",
       "package.json"
     ],
     "extraResources": [
+      {
+        "from": "./build",
+        "to": "build",
+        "filter": [
+          "**/*.png",
+          "**/*.ico"
+        ]
+      },
+      {
+        "from": "./vendor/npm",
+        "to": "npm",
+        "filter": [
+          "**/*",
+          "!node_modules/**"
+        ]
+      },
+      {
+        "from": "./vendor/npm/node_modules",
+        "to": "npm/node_modules",
+        "filter": [
+          "**/*"
+        ]
+      },
       {
         "from": "./server",
         "to": "pi-web",

@@ -1,31 +1,77 @@
 // Pi Web Desktop — Electron 主进程
-// 职责: 内嵌启动 pi-web 服务(子进程), 打开窗口, 托盘驻留, 生命周期管理
+// 职责: 内嵌启动 pi-web 服务(子进程), 打开窗口, 托盘驻留, 生命周期管理,
+//       启动时后台跟随上游 agegr/pi-web 自动更新服务。
 "use strict";
 
-const { app, BrowserWindow, Tray, Menu, dialog, shell, nativeImage } = require("electron");
+const { app, BrowserWindow, Tray, Menu, dialog, shell, nativeImage, nativeTheme } = require("electron");
 const { spawn } = require("child_process");
 const http = require("http");
 const net = require("net");
 const path = require("path");
 const fs = require("fs");
 
-const DEFAULT_PORT = 30141;
+const { Updater, isValidInstall, readInstalledVersion } = require("./lib/updater");
+
+const DEFAULT_PORT = Number(process.env.PI_WEB_PORT) || 30141;
 const APP_URL_HOST = "127.0.0.1";
+const UPDATE_DELAY_MS = 3000;
 
 // ---------------------------------------------------------------------------
-// 定位 pi-web 服务目录
+// 路径
 // ---------------------------------------------------------------------------
-function resolveServerDir() {
-  if (app.isPackaged) {
-    return path.join(process.resourcesPath, "pi-web");
-  }
-  return (
-    process.env.PI_WEB_SERVER_DIR ||
-    path.join(__dirname, "server")
-  );
+function resourcesDir() {
+  return app.isPackaged ? process.resourcesPath : __dirname;
 }
 
+// 随包内置的 pi-web (只读, 作为离线兜底 + 首次启动秒开)
+function seedServerDir() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, "pi-web")
+    : process.env.PI_WEB_SERVER_DIR || path.join(__dirname, "server");
+}
+
+// 自动更新落地目录 (用户级可写, 版本高于内置时优先使用)
+function runtimeDir() {
+  return path.join(app.getPath("userData"), "pi-web");
+}
+
+function iconDir() {
+  return path.join(resourcesDir(), "build");
+}
+
+function logDir() {
+  return app.getPath("userData");
+}
+
+function logFile() {
+  return path.join(logDir(), "pi-web-server.log");
+}
+
+function updateLogFile() {
+  return path.join(logDir(), "pi-web-update.log");
+}
+
+// 实际运行的服务目录: 用户级安装(更新过)优先, 否则内置
+function resolveServerDir() {
+  if (process.env.PI_WEB_SERVER_DIR) return process.env.PI_WEB_SERVER_DIR;
+  const runtime = runtimeDir();
+  if (isValidInstall(runtime)) return runtime;
+  return seedServerDir();
+}
+
+// pi-web 入口: 兼容两种目录布局
+// - 用户级安装(npm 树): <dir>/node_modules/@agegr/pi-web/bin/pi-web.js
+// - 随包内置(扁平): <dir>/bin/pi-web.js
 function serverBin(serverDir) {
+  const nested = path.join(
+    serverDir,
+    "node_modules",
+    "@agegr",
+    "pi-web",
+    "bin",
+    "pi-web.js"
+  );
+  if (fs.existsSync(nested)) return nested;
   return path.join(serverDir, "bin", "pi-web.js");
 }
 
@@ -80,6 +126,15 @@ function isPortFree(port) {
   });
 }
 
+async function waitPortFree(port, timeoutMs = 10000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (await isPortFree(port)) return true;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+}
+
 // 轮询等待服务就绪
 function waitForServer(port, timeoutMs = 40000) {
   const started = Date.now();
@@ -114,45 +169,54 @@ let serverProcess = null;
 let serverLogStream = null;
 let serverPort = DEFAULT_PORT;
 let quitting = false;
-
-function logDir() {
-  return app.getPath("userData");
-}
-
-function logFile() {
-  return path.join(logDir(), "pi-web-server.log");
-}
+let intentionalStop = false;
+let updater = null;
 
 // ---------------------------------------------------------------------------
 // 服务生命周期
 // ---------------------------------------------------------------------------
 function stopServer() {
-  if (!serverProcess) return;
-  const child = serverProcess;
-  serverProcess = null;
-  try {
-    child.kill(); // SIGTERM
-  } catch {
-    /* ignore */
-  }
-  // Windows 上子进程可能还挂着孙进程(next server), 兜底杀进程树
-  setTimeout(() => {
-    try {
-      if (child.pid) {
-        spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
-          windowsHide: true,
-          stdio: "ignore",
-        });
-      }
-    } catch {
-      /* ignore */
+  return new Promise((resolve) => {
+    if (!serverProcess) {
+      resolve();
+      return;
     }
-  }, 1500);
+    const child = serverProcess;
+    const pid = child.pid;
+    serverProcess = null;
+    intentionalStop = true;
+    let settled = false;
+    // pi-web 入口会再拉一个 next 子进程, 光杀包装进程不够:
+    // 必须把进程树整个干掉, 并等端口真正释放(否则旧 .node 文件仍被占用, 换目录会 EACCES)
+    const finish = async () => {
+      if (settled) return;
+      settled = true;
+      try {
+        if (pid) {
+          spawn("taskkill", ["/PID", String(pid), "/T", "/F"], {
+            windowsHide: true,
+            stdio: "ignore",
+          });
+        }
+      } catch {
+        /* ignore */
+      }
+      await waitPortFree(serverPort, 8000);
+      resolve();
+    };
+    child.once("exit", () => setTimeout(finish, 200));
+    try {
+      child.kill(); // SIGTERM
+    } catch {
+      finish();
+    }
+    setTimeout(finish, 2500);
+  });
 }
 
-function startServer(port) {
+function startServer(port, dirOverride) {
   return new Promise((resolve, reject) => {
-    const serverDir = resolveServerDir();
+    const serverDir = dirOverride || resolveServerDir();
     const bin = serverBin(serverDir);
 
     if (!fs.existsSync(bin)) {
@@ -167,7 +231,7 @@ function startServer(port) {
     try {
       serverLogStream = fs.createWriteStream(logFile(), { flags: "a" });
       serverLogStream.write(
-        `\n===== ${new Date().toISOString()} 启动服务 (port=${port}) =====\n`
+        `\n===== ${new Date().toISOString()} 启动服务 (port=${port}, dir=${serverDir}) =====\n`
       );
     } catch {
       serverLogStream = null;
@@ -175,11 +239,13 @@ function startServer(port) {
 
     // ELECTRON_RUN_AS_NODE=1 让 Electron 以纯 Node 模式运行 pi-web 入口,
     // 打包后无需另外携带 node.exe
+    // cwd 固定为用户主目录: 服务拉起的子进程(如扩展里跑 npm install)不该写进可能被替换的安装树
+    intentionalStop = false;
     serverProcess = spawn(
       process.execPath,
       [bin, "--no-open", "-p", String(port)],
       {
-        cwd: serverDir,
+        cwd: app.getPath("home"),
         env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],
@@ -205,7 +271,7 @@ function startServer(port) {
       }
       serverProcess = null;
       // 非主动退出时提示
-      if (!quitting && mainWindow && !mainWindow.isDestroyed()) {
+      if (!quitting && !intentionalStop && mainWindow && !mainWindow.isDestroyed()) {
         dialog.showErrorBox(
           "Pi Web 服务异常退出",
           `pi-web 服务进程已退出 (code=${code})。\n日志: ${logFile()}`
@@ -219,6 +285,22 @@ function startServer(port) {
   });
 }
 
+// 更新后重启服务并刷新窗口
+async function restartService() {
+  await stopServer();
+  await waitPortFree(serverPort);
+  try {
+    await startServer(serverPort);
+  } catch (err) {
+    // 新版本启动失败: 退到内置版本继续服务, 不至于让应用打不开
+    console.error(`[pi-web-desktop] 新版本启动失败: ${err.message}`);
+    await startServer(serverPort, seedServerDir());
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.reload();
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 窗口
 // ---------------------------------------------------------------------------
@@ -229,7 +311,7 @@ function createWindow() {
     minWidth: 940,
     minHeight: 600,
     title: "Pi Web",
-    icon: path.join(__dirname, "build", "icon.png"),
+    icon: themeIconPath(),
     autoHideMenuBar: true,
     backgroundColor: "#0b1220",
     webPreferences: {
@@ -275,37 +357,95 @@ function createWindow() {
 // ---------------------------------------------------------------------------
 // 托盘
 // ---------------------------------------------------------------------------
+// 图标随系统主题切换: build/dark/ 存在且为深色主题时优先用它
+function themeIconPath() {
+  const dir = iconDir();
+  const light = path.join(dir, "icon.png");
+  const dark = path.join(dir, "dark", "icon.png");
+  try {
+    if (nativeTheme.shouldUseDarkColors && fs.existsSync(dark)) return dark;
+  } catch {}
+  return fs.existsSync(light) ? light : fs.existsSync(dark) ? dark : light;
+}
+
+// 服务版本描述: 用户级安装(已更新) / 内置
+function serviceVersionLabel() {
+  const runtime = runtimeDir();
+  if (isValidInstall(runtime)) {
+    const v = readInstalledVersion(runtime);
+    return v ? `服务 v${v} (已更新)` : "服务 (用户安装)";
+  }
+  const v = readInstalledVersion(seedServerDir());
+  return v ? `服务 v${v} (内置)` : "服务 (内置)";
+}
+
+function updateMenuLabel() {
+  if (!updater) return "检查 pi-web 更新";
+  if (updater.status === "checking") return "正在检查更新…";
+  if (updater.status === "updating") {
+    return updater.message || "正在更新…";
+  }
+  if (updater.status === "failed") return `更新失败(查看日志)`;
+  return "检查 pi-web 更新";
+}
+
+function buildTrayMenu() {
+  return Menu.buildFromTemplate([
+    {
+      label: "打开 Pi Web",
+      click: () => {
+        if (!mainWindow || mainWindow.isDestroyed()) {
+          createWindow();
+        } else {
+          mainWindow.show();
+          mainWindow.focus();
+        }
+      },
+    },
+    {
+      label: "在浏览器中打开",
+      click: () => shell.openExternal(`http://${APP_URL_HOST}:${serverPort}`),
+    },
+    { type: "separator" },
+    { label: serviceVersionLabel(), enabled: false },
+    {
+      label: updateMenuLabel(),
+      enabled: !updater || (!updater.running && updater.status !== "checking"),
+      click: () => runUpdateCheck({ manual: true }),
+    },
+    {
+      label: "打开更新日志",
+      click: () => {
+        try {
+          if (!fs.existsSync(updateLogFile())) fs.writeFileSync(updateLogFile(), "");
+          shell.openPath(updateLogFile());
+        } catch {
+          /* ignore */
+        }
+      },
+    },
+    { type: "separator" },
+    {
+      label: "退出",
+      click: () => {
+        quitting = true;
+        app.quit();
+      },
+    },
+  ]);
+}
+
+function refreshTrayMenu() {
+  if (!tray) return;
+  tray.setContextMenu(buildTrayMenu());
+  tray.setToolTip(`Pi Web — ${serviceVersionLabel()}`);
+}
+
 function createTray() {
-  const iconPath = path.join(__dirname, "build", "icon.png");
+  const iconPath = themeIconPath();
   tray = new Tray(fs.existsSync(iconPath) ? iconPath : appIconFallback());
-  tray.setToolTip("Pi Web");
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      {
-        label: "打开 Pi Web",
-        click: () => {
-          if (!mainWindow || mainWindow.isDestroyed()) {
-            createWindow();
-          } else {
-            mainWindow.show();
-            mainWindow.focus();
-          }
-        },
-      },
-      {
-        label: "在浏览器中打开",
-        click: () => shell.openExternal(`http://${APP_URL_HOST}:${serverPort}`),
-      },
-      { type: "separator" },
-      {
-        label: "退出",
-        click: () => {
-          quitting = true;
-          app.quit();
-        },
-      },
-    ])
-  );
+  tray.setToolTip(`Pi Web — ${serviceVersionLabel()}`);
+  tray.setContextMenu(buildTrayMenu());
   tray.on("click", () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.show();
@@ -319,6 +459,65 @@ function appIconFallback() {
   return nativeImage.createFromDataURL(
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAFUlEQVR4nGNkYPj/n4EIwDiq0dQGAJl1Av0gZsxUAAAAAElFTkSuQmCC"
   );
+}
+
+// ---------------------------------------------------------------------------
+// 自动更新 (跟随上游 agegr/pi-web)
+// ---------------------------------------------------------------------------
+function createUpdater() {
+  updater = new Updater({
+    runtimeDir: runtimeDir(),
+    seedDir: seedServerDir(),
+    cacheDir: path.join(app.getPath("userData"), "npm-cache"),
+    logFile: updateLogFile(),
+    resourcesPath: process.resourcesPath,
+    appRoot: __dirname,
+    isPackaged: app.isPackaged,
+    onStatus: () => refreshTrayMenu(),
+    // 只有本程序拉起的服务才能安全地停/起
+    canSwap: () => Boolean(serverProcess),
+    // 换树前停服, 换树后用新目录重启
+    beforeSwap: () => stopServer(),
+    afterSwap: () => restartService(),
+  });
+  updater.cleanLeftovers();
+  return updater;
+}
+
+async function runUpdateCheck({ manual = false } = {}) {
+  if (!updater) return;
+  if (updater.running) return;
+  const result = await updater.checkAndUpdate({
+    canSwap: Boolean(serverProcess),
+  });
+  if (!manual) return;
+  if (result.updated) {
+    dialog.showMessageBox({
+      type: "info",
+      title: "pi-web 已更新",
+      message: `pi-web 已更新到 v${result.version}`,
+      detail: "服务已重启, 窗口已刷新。",
+    });
+  } else if (result.error) {
+    dialog.showMessageBox({
+      type: "warning",
+      title: "pi-web 更新失败",
+      message: result.error,
+      detail: `日志: ${updateLogFile()}`,
+    });
+  } else if (result.skipped === "not-owner") {
+    dialog.showMessageBox({
+      type: "info",
+      title: "pi-web 未更新",
+      message: "当前 30141 端口上的服务不是由 Pi Web 拉起的, 已跳过自动更新。",
+    });
+  } else {
+    dialog.showMessageBox({
+      type: "info",
+      title: "pi-web 已是最新",
+      message: `当前 v${result.version} 已是上游最新版本。`,
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -337,6 +536,8 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     app.setAppUserModelId("dev.piweb.desktop");
+
+    createUpdater();
 
     // 1. 端口策略: 优先默认 30141; 已被其他 pi-web 实例占用则复用; 否则换空闲端口
     try {
@@ -360,10 +561,20 @@ if (!gotLock) {
 
     // 启动就绪后打印日志便于排查
     console.log(`[pi-web-desktop] 服务就绪: http://${APP_URL_HOST}:${serverPort}`);
+
+    // 2. 窗口显示后再静默检查更新, 不拖慢启动
+    setTimeout(() => {
+      runUpdateCheck({ manual: false }).catch(() => {});
+    }, UPDATE_DELAY_MS);
   });
 
   app.on("before-quit", () => {
     quitting = true;
+    try {
+      updater?.abort?.();
+    } catch {
+      /* ignore */
+    }
     stopServer();
   });
 

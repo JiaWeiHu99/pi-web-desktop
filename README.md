@@ -59,14 +59,32 @@ npm run dist
 - **托盘驻留**: 关窗最小化到托盘,服务继续运行(会话不中断);托盘菜单可重新打开/退出
 - **单实例**: 重复启动只会聚焦已有窗口
 - **端口自适应**: 30141 空闲用默认端口;被其他 pi-web 实例占用则复用;否则自动换空闲端口
+- **自动跟随上游更新**: 每次启动先用本地版本秒开,后台比对 npm 上游 `@agegr/pi-web` 版本;有新版本就装到暂存目录 `%APPDATA%\pi-web-desktop\pi-web.new`,装好再**原子切换 + 停服重启**(实测重启约 3~5 秒,窗口自动刷新,会话不中断),失败一律回滚到旧版本
+- **图标**: 使用官方 pi logo(`build/icon-src/pi-logo-on-light.svg`),按浅色/深色主题生成两套(`build/`、`build/dark/`)
 - **外部链接**: 用系统默认浏览器打开
 - **优雅退出**: 托盘退出时自动停止内置服务进程
+
+### 服务更新机制
+
+| 项 | 说明 |
+| --- | --- |
+| 内置版本 | 安装包内自带 `resources/pi-web`(当前 0.8.9),保证**离线可用 + 秒开** |
+| 用户安装 | 更新落盘到 `%APPDATA%\pi-web-desktop\pi-web`,存在时优先于内置版本 |
+| 更新源 | 依次探测 `registry.npmjs.org` → `registry.npmmirror.com`;可用 `PI_WEB_REGISTRY` 覆盖 |
+| 安装器 | 随包携带一份 npm(`resources/npm`,打包时由 `scripts/fetch-vendor.js` 下载),不需要用户装 Node/npm |
+| 首次更新 | 需下载完整依赖(约 1GB,视网络 5~15 分钟),期间内置版本照常使用 |
+| 后续更新 | 复用 npm 缓存(`%APPDATA%\pi-web-desktop\npm-cache`),通常 1~3 分钟 |
+| 跳过场景 | 30141 上的服务不是本程序拉起的(如你在终端手动跑的 pi-web)→ 跳过更新,不动别人的进程 |
+| 日志 | `%APPDATA%\pi-web-desktop\pi-web-update.log`(托盘菜单「打开更新日志」可直接打开) |
+| 手动触发 | 托盘菜单 →「检查 pi-web 更新」 |
 
 ### 开发
 
 | 命令 | 作用 |
 | --- | --- |
 | `npm start` | 开发模式启动(服务目录默认 `./server`) |
+| `npm run vendor` | 下载随包 npm 到 `vendor/npm`(`dist` 系列命令会自动先跑) |
+| `npm run icons` | 由 `build/icon-src/pi-logo-on-light.svg` 重新生成浅色/深色图标 |
 | `npm run dist` | 打包 NSIS 安装版 + zip 绿色版 |
 | `npm run dist:zip` | 仅打 zip 绿色版 |
 | `npm run dist:nsis` | 仅打安装版 |
@@ -76,6 +94,9 @@ npm run dist
 | 变量 | 作用 |
 | --- | --- |
 | `PI_WEB_SERVER_DIR` | 指定 pi-web 服务目录(默认 `./server`) |
+| `PI_WEB_PORT` | 覆盖默认端口 30141 |
+| `PI_WEB_REGISTRY` | 只使用指定的 npm 源做更新(如 `https://registry.npmmirror.com`) |
+| `PI_WEB_UPDATE_VERBOSE` | 设为 1 时更新日志记录 npm 的 http 明细 |
 | `ELECTRON_BUILDER_BINARIES_MIRROR` | 打包工具下载镜像(国内: `https://npmmirror.com/mirrors/electron-builder-binaries/`) |
 
 ## macOS 版
@@ -109,10 +130,12 @@ ZIP=1 ./build.sh           # 额外产出 dist/PiWeb-<版本>-macos.zip
 
 ```text
 pi-web-desktop/
-├── main.js            Electron 主进程(服务拉起/窗口/托盘/生命周期)
+├── main.js            Electron 主进程(服务拉起/窗口/托盘/生命周期/自动更新)
+├── lib/updater.js     跟随上游 @agegr/pi-web 的后台更新器(暂存安装 + 原子切换)
 ├── package.json       应用配置 + electron-builder 打包配置(Windows)
 ├── .npmrc             国内镜像配置(npmmirror)
-├── build/icon.ico     应用图标(256/64/48/32/16 多尺寸)
+├── build/             图标: icon-src/ 为官方 SVG 源, build/ 与 build/dark/ 为生成的多尺寸 PNG/ICO
+├── vendor/npm/        打包时下载的 npm(不入库, 供运行时更新服务用)
 ├── server/            pi-web 服务本体(上游 npm 包 @agegr/pi-web 解包, 含预构建产物)
 ├── scripts/           开发辅助脚本(图标生成/打包/进程管理/截图)
 ├── mac/               macOS 原生客户端(源码 + build.sh + install.sh + 说明)
@@ -145,7 +168,7 @@ git tag v1.0.0 && git push origin v1.0.0
 ## 说明
 
 - **国内网络**: 依赖安装与打包工具下载均已配置 npmmirror 镜像
-- **服务日志**: Windows `%APPDATA%\pi-web-desktop\pi-web-server.log`;macOS `~/.pi-web/server.log`(客户端诊断 `/tmp/piweb-diag.txt`)
+- **服务日志**: Windows `%APPDATA%\pi-web-desktop\pi-web-server.log`(更新日志 `pi-web-update.log`);macOS `~/.pi-web/server.log`(客户端诊断 `/tmp/piweb-diag.txt`)
 - **安全**: 服务仅监听 `127.0.0.1`,不暴露到局域网
 - **截图**: 仓库内 `docs/screenshot-local.png` 为本地实拍(未提交,自行审阅后可加入)
 - **许可证**: MIT(上游 pi-web 同为 MIT,见 [LICENSE](./LICENSE))

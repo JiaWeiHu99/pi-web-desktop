@@ -3,8 +3,10 @@
 const fs = require("fs");
 const path = require("path");
 
-const buildDir = path.join(__dirname, "..", "pi-web-desktop-app", "build");
-const sizes = [256, 64, 48, 32, 16];
+const buildRoot = path.join(__dirname, "..", "build");
+const sizes = [256, 64, 48, 32, 24, 16];
+const variant = process.env.PI_ICON_VARIANT === "dark" ? "dark" : "";
+const buildDir = variant ? path.join(buildRoot, variant) : buildRoot;
 
 const entries = sizes.map((size) => {
   const png = fs.readFileSync(path.join(buildDir, `icon-${size}.png`));
